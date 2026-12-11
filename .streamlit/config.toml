@@ -1,0 +1,7 @@
+# Used by `streamlit run app.py`. launcher.py passes the same settings
+# explicitly, because the packaged exe doesn't ship this file.
+[theme]
+base = "light"
+
+[client]
+toolbarMode = "viewer"

@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# Made by build.bat. Share the installer as a release, not in the repository.
+build/
+dist/
+*.spec
+
+# Editors and tools
+.vscode/
+.claude/
+.github/modernize/
+
+# PERSONAL DATA - never commit: names, salaries, leave, ratings, comments.
+# HR exports, and Excel's lock files (~$...)
+*.xls
+*.xlsx
+*.xlsm
+~$*
+# Tables downloaded from the program
+*.csv
+# Printouts, setup files and score files
+*.pdf
+Evaluation *.json
+# A copy or backup of the program's data folder
+employees.json
+leave.json
+rounds/
+
+# Passwords and keys
+.streamlit/secrets.toml
+.env

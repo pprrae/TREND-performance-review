@@ -1,0 +1,6 @@
+# Only needed to test and build the .exe; not needed to just run the app.
+-r requirements.txt
+pyinstaller>=6.10
+pytest>=8
+# Writes the .xls files the tests read back.
+xlwt>=1.3
