@@ -368,6 +368,11 @@ GRADES = [
     (0.0, "E", "ไม่เป็นที่ยอมรับ (Unsatisfactory)"),
 ]
 
+# Bonus = salary x these months. Config changes them per round.
+DEFAULT_BONUS_MONTHS = {"A": 2.5, "B": 2.0, "C": 1.0, "D": 0.5, "E": 0.0}
+# Next year's raise = this % of the salary. Likewise.
+DEFAULT_INCREASE_PERCENT = {"A": 8.0, "B": 5.0, "C": 3.0, "D": 1.0, "E": 0.0}
+
 _LEVEL_KEYS = {normalize(label): key for key, label in LEVELS.items()}
 ALL_IDS = {criterion.id for group in CRITERIA.values() for criterion in group}
 

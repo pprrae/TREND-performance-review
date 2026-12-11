@@ -7,7 +7,9 @@ with the leave details export and keeps the result between runs.
 | --- | --- |
 | **Employee details** | Upload the two Excel files and see the combined table |
 | **Evaluation** | Rate employees 1-5, see combined results, exchange files with other evaluators |
-| **Config** | Evaluation round, criteria weights, and who evaluates whom |
+| **Bonus** | Bonus per employee, from the bonus months of their grade |
+| **Payroll** | Next year's salary per employee, from the % increase of their grade |
+| **Config** | Evaluation round, criteria weights, who evaluates whom, bonus months, payroll percentages |
 
 ## Run from source
 
@@ -56,7 +58,8 @@ text: `0012` and `12` are different employees.
   picks it up without uploading again.
 - **Salaries are hidden** until "Show salaries" is switched on, and hidden again
   each time the program opens. This only keeps them off the screen: there is no
-  password. They are never put in the files sent to evaluators. An employee
+  password. The Bonus and Payroll pages do the same. They are never put in the files sent to
+  evaluators. An employee
   file without a เงินเดือน column can still be uploaded; salaries are then blank.
 - Anything left out (other leave types, unapproved requests, unknown codes,
   unreadable day counts) is listed under the table.
@@ -139,9 +142,41 @@ be mixed. The files aren't encrypted, so send them privately.
 ### Rounds
 
 Ratings belong to a round, e.g. "2026". **Start a new round** in Config closes
-the current one for good: its results, weights and employee list are frozen
-and stay visible under Results and Summary. The new round starts with the same weights and
-evaluators.
+the current one for good: its results, weights, employee list, salaries, bonus
+months, payroll percentages and adjustments are frozen and stay visible under
+Results, Summary, Bonus and Payroll. The new round starts with the same weights,
+evaluators, bonus months and percentages, but without adjustments.
+
+## Bonus and Payroll
+
+| Page | Calculation | Starting values |
+| --- | --- | --- |
+| Bonus | (bonus months x salary) + adjust = result | A 2.5, B 2, C 1, D 0.5, E 0 |
+| Payroll | (% x salary) + adjust = result; salary + result = new salary | A 8%, B 5%, C 3%, D 1%, E 0% |
+
+Amounts are rounded to 2 decimals. Nothing is taken off for unpaid leave or a
+short time in the company. The months and percentages are at the bottom of
+Config; they are the same for every level and department, and apply to the open
+round and those after it.
+
+- Salaries and the calculated amounts are hidden until the switch above the
+  table is turned on.
+- **Adjust** can be typed in while the round is open: a positive amount adds, a
+  negative one reduces. It is saved straight away, per employee and round, and
+  separately for Bonus and Payroll. A result below 0 gives a warning.
+- The result is blank, never 0, for anyone without a score, a salary, or criteria
+  for their level, even with an adjustment. They are listed under the table.
+- "Not final" means some of the employee's evaluators aren't done, so the grade
+  can still change. These employees are included in the totals.
+- **Save as Excel** puts the table in Downloads, salaries included.
+- An open round uses the salaries of the current employee file. A closed one
+  uses those kept when it was closed. Rounds closed before a page was added
+  can't show anything on it.
+- **Payroll doesn't change the employee file.** Before uploading one that already
+  has the new salaries, save the result as Excel or close the round; otherwise
+  the increase is added a second time.
+
+Evaluators' PCs don't show these pages' figures.
 
 ## Saved data
 
@@ -157,7 +192,7 @@ changes, the program sees a new person. **Copy this folder
 to back up the evaluations.** It survives upgrades **and
 uninstalling**: delete that folder to remove it. Only the columns above, the
 last working day and the approval state are stored from the uploads. Salaries are
-saved unencrypted in `employees.json`. Passwords, ID numbers, bank accounts and
+saved unencrypted in `employees.json`, and in the file of each closed round. Passwords, ID numbers, bank accounts and
 leave reasons in the exports are never saved.
 
 ## Releasing an update
@@ -187,6 +222,8 @@ Notes for colleagues:
 - `trend_review/scoring.py` - scores, grades, combining evaluators
 - `trend_review/rounds.py` - evaluation rounds, ratings and comments
 - `trend_review/share.py` - setup and score files
+- `trend_review/pay.py` - bonus and payroll calculation, and their Excel files
 - `trend_review/page_employee.py`, `page_evaluation.py`, `page_config.py` - the pages
+- `trend_review/page_pay.py` - the Bonus and Payroll pages, which share their code
 - `build_exe.py`, `installer.iss`, `build.bat` - packaging
 - `tests/` - automated tests, using made-up data

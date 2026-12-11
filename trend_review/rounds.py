@@ -12,9 +12,19 @@ rounds\\<id>.json in the data folder:
     comments     {evaluator id: {employee code: text}}
     people       None while the round uses this PC's uploaded employee file,
                  otherwise the round's own copy of the employee list
+    bonus_months, increase_percent
+                 {grade: months or %}; None in rounds closed before the Bonus or
+                 Payroll page existed
+    adjustments, increase_adjustments
+                 {employee code: amount added to the bonus or raise, or taken off}
+    salaries     {employee code: salary}, kept when HR's round is closed;
+                 None until then
 
-A round owns its weights so that changing them later can't alter results that
-were already given.
+A round owns its weights, bonus months and percentages so that changing them
+later can't alter results that were already given.
+
+Salaries are kept apart from ``people`` because those records go into the files
+sent to evaluators.
 """
 
 import copy
@@ -24,8 +34,10 @@ import os
 import uuid
 
 from . import leave, store
-from .criteria import ALL_IDS, default_weights, level_key
-from .scoring import as_rating
+from .criteria import (
+    ALL_IDS, DEFAULT_BONUS_MONTHS, DEFAULT_INCREASE_PERCENT, default_weights, level_key,
+)
+from .scoring import as_rating, round_score
 
 MAX_EVALUATORS = 3
 
@@ -59,6 +71,11 @@ def blank(name=None):
         "ratings": {},
         "comments": {},
         "people": None,
+        "bonus_months": dict(DEFAULT_BONUS_MONTHS),
+        "adjustments": {},
+        "increase_percent": dict(DEFAULT_INCREASE_PERCENT),
+        "increase_adjustments": {},
+        "salaries": None,
     }
 
 
@@ -69,7 +86,18 @@ def all_saved():
     for path in glob.glob(os.path.join(glob.escape(_folder()), "*.json")):
         document = store.read_json(path)
         if isinstance(document, dict):
-            document.setdefault("comments", {})  # rounds saved before comments existed
+            # Rounds saved before these existed. What the months and percentages
+            # would have been in a round that is already closed is not known.
+            for key in ("comments", "adjustments", "increase_adjustments"):
+                document.setdefault(key, {})
+            for key, default in (
+                ("bonus_months", DEFAULT_BONUS_MONTHS),
+                ("increase_percent", DEFAULT_INCREASE_PERCENT),
+            ):
+                document.setdefault(
+                    key, None if document.get("closed_at") else dict(default)
+                )
+            document.setdefault("salaries", None)
         if not isinstance(document, dict) or not blank().keys() <= document.keys():
             raise store.StoreError(f"unexpected content in {os.path.basename(path)}")
         found.append(document)
@@ -133,6 +161,19 @@ def uploaded_people():
     ]
 
 
+def salaries(document):
+    """{employee code: salary}, without those that are blank: as they were when
+    the round was closed, or for an open round, from the uploaded file."""
+    if document["salaries"] is not None:
+        return document["salaries"]
+    employees = store.load(store.EMPLOYEES)
+    return {
+        e["code"]: e["salary"]
+        for e in (employees["records"] if employees else [])
+        if e.get("salary") is not None  # not in files saved by older versions
+    }
+
+
 def split_by_criteria(everyone):
     """-> (people whose level has criteria, the others)."""
     with_criteria = [p for p in everyone if level_key(p["level"])]
@@ -193,6 +234,18 @@ def set_comment(round_id, evaluator, code, text):
     save(document)
 
 
+def set_adjustments(round_id, field, changes):
+    """``field`` "adjustments" or "increase_adjustments", ``changes``
+    {employee code: amount, or None to clear it}"""
+    document = _still_open(round_id)
+    for code, value in changes.items():
+        if value:
+            document[field][code] = round_score(value)
+        else:
+            document[field].pop(code, None)
+    save(document)
+
+
 def update_evaluators(document, names):
     """``names`` [(evaluator id or None for a new one, name)]: the full new
     list. Raises ValueError, with a message for the user, if it can't be."""
@@ -237,12 +290,20 @@ def _next_after(previous, name=None):
     following = blank(name)
     for key in ("weights", "evaluators", "assignments"):
         following[key] = copy.deepcopy(previous[key])
+    for key in ("bonus_months", "increase_percent"):
+        if previous[key]:
+            following[key] = dict(previous[key])
     return following
 
 
 def close(document):
-    """Freeze a round, employee list included, so results still show people
-    who leave afterwards."""
+    """Freeze a round, employee list and salaries included, so results still
+    show people who leave afterwards, and bonuses and raises stay what they were."""
+    if not document["managed"]:
+        kept = {p["code"] for p in people(document)}
+        document["salaries"] = {
+            code: salary for code, salary in salaries(document).items() if code in kept
+        }
     document["people"] = people(document)
     document["closed_at"] = _now()
     save(document)

@@ -8,11 +8,11 @@ always importable.
 
 import streamlit as st
 
-from trend_review import page_config, page_employee, page_evaluation
+from trend_review import page_config, page_employee, page_evaluation, page_pay
 
 st.set_page_config(page_title="TREND Performance Review", page_icon="📊", layout="wide")
 
-# url_path is explicit because all page functions are called render(), and
+# url_path is explicit because most page functions are called render(), and
 # Streamlit would otherwise infer the same pathname for each and refuse.
 pages = [
     st.Page(
@@ -27,6 +27,18 @@ pages = [
         title="Evaluation",
         icon="📝",
         url_path="evaluation",
+    ),
+    st.Page(
+        page_pay.render_bonus,
+        title="Bonus",
+        icon="💰",
+        url_path="bonus",
+    ),
+    st.Page(
+        page_pay.render_payroll,
+        title="Payroll",
+        icon="💵",
+        url_path="payroll",
     ),
     st.Page(
         page_config.render,

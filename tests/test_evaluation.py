@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import pathlib
@@ -13,7 +14,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 from make_files import APPROVED, employee, employee_xlsx, leave_xlsx  # noqa: E402
 from trend_review import (  # noqa: E402
-    loader, page_config, page_evaluation, printout, rounds, scoring, share, store, summary,
+    loader, page_config, page_evaluation, page_pay, pay, printout, rounds, scoring, share, store, summary,
 )
 from trend_review.criteria import CRITERIA, default_weights, level_key  # noqa: E402
 
@@ -425,10 +426,10 @@ def test_downloads_never_overwrite():
 # --- pages ---
 
 
-def open_page(name, view=None):
+def open_page(name, view=None, function="render"):
     app = AppTest.from_string(
         f"import sys; sys.path.insert(0, {str(ROOT)!r})\n"
-        f"from trend_review import {name}\n{name}.render()",
+        f"from trend_review import {name}\n{name}.{function}()",
         default_timeout=30,
     )
     if view:
@@ -754,17 +755,23 @@ def test_new_employee_file_keeps_the_evaluations():
     assert rounds.comment_of(rounds.current(), "a", "S2") == "Very careful"
 
 
-def test_salaries_stay_out_of_rounds_and_shared_files():
+def test_salaries_stay_out_of_people_and_shared_files():
     ready_round()
     upload_people(employee("S1", salary=98765), employee("S2", salary=98765))
     rate("a", "S1", 4)
     document = rounds.current()
-    assert b"98765" not in share.setup_file(document, "a")[1]
-    assert b"98765" not in share.score_file(document, "a")[1]
+
+    def check():
+        for _, data in (share.setup_file(document, "a"), share.score_file(document, "a")):
+            assert not any(w in data for w in (b"98765", b"salar", b"bonus", b"months", b"adjust", b"increase"))
+        assert "98765" not in json.dumps(rounds.people(document))
+
+    check()
+    (path,) = pathlib.Path(store.data_dir(), "rounds").iterdir()
+    assert "98765" not in path.read_text(encoding="utf-8")  # while the round is open
     rounds.close(document)
-    for path in pathlib.Path(store.data_dir(), "rounds").iterdir():
-        text = path.read_text(encoding="utf-8")
-        assert "98765" not in text and "salary" not in text
+    check()
+    assert document["salaries"] == {"S1": 98765, "S2": 98765}  # only here
 
 
 # --- year of service and printouts ---
@@ -859,3 +866,362 @@ def test_real_pdf_has_one_page_per_employee():
     results = {p["code"]: summary.combined(document, p) for p in people}
     data = printout.to_pdf(printout.html(document, people, results, True))
     assert data.count(b"/Type /Page\n") + data.count(b"/Type /Page ") == 2
+
+
+# --- bonus and payroll ---
+
+BOTH = pytest.mark.parametrize("kind", [pay.BONUS, pay.PAYROLL], ids=lambda k: k.title)
+
+
+def pay_rows(kind, document=None):
+    document = document or rounds.current()
+    people, _ = rounds.split_by_criteria(rounds.people(document))
+    results = {p["code"]: summary.combined(document, p) for p in people}
+    rows = pay.rows(kind, people, results, document[kind.rates],
+                    rounds.salaries(document), document[kind.adjustments])
+    return {r["Employee Code"]: r for r in rows}
+
+
+def pay_page(kind, show=True):
+    app = open_page("page_pay", function=f"render_{kind.title.lower()}")
+    if show:
+        app.toggle[0].set_value(True).run()
+        assert not app.exception
+    return app
+
+
+def bonus_rows(document=None):
+    return pay_rows(pay.BONUS, document)
+
+
+def bonus_page(show=True):
+    return pay_page(pay.BONUS, show)
+
+
+def grade_boxes(app):
+    """Config's two sets of five boxes: bonus months, then payroll %."""
+    boxes = [n for n in app.number_input if n.label.startswith("Grade")]
+    assert [b.label for b in boxes] == [f"Grade {g}" for g in "ABCDE"] * (len(boxes) // 5)
+    return boxes
+
+
+@pytest.mark.parametrize("rating, letter, expected", [
+    (5, "A", 62500), (4, "B", 50000), (3, "C", 25000), (2, "D", 12500), (1, "E", 0),
+])
+def test_bonus_of_each_grade(rating, letter, expected):
+    ready_round({"S1": [["a", 100]]})  # salary 25,000
+    rate("a", "S1", rating)
+    row = bonus_rows()["S1"]
+    assert (row["Grade"], row["Bonus"], row["Note"]) == (letter, expected, None)
+
+
+@pytest.mark.parametrize("salary, months, expected", [
+    (25000, 2.5, 62500), (0, 2, 0), (30000, 0, 0), (12345.67, 1.5, 18518.51),
+    (0.29, 0.5, 0.15), (18333.33, 1.1, 20166.66),
+])
+def test_bonus_rounding(salary, months, expected):
+    assert pay.amount(salary, months) == expected
+
+
+def test_bonus_is_blank_rather_than_zero_when_unknown():
+    ready_round({"S1": [["a", 60], ["b", 40]], "S2": [["a", 100]], "S3": [["a", 100]]})
+    upload_people(
+        employee("S1", "Som", salary=20000), employee("S2", "Suda", salary=None),
+        employee("S3", "Mana"), employee("T1", "Boss", level="TOP Management"),
+    )
+    rate("a", "S1", 5)  # Bob still has to score S1
+    rate("a", "S2", 5)
+    rows = bonus_rows()
+    assert (rows["S1"]["Bonus"], rows["S1"]["Note"]) == (50000, pay.NOT_FINAL)
+    assert (rows["S2"]["Bonus"], rows["S2"]["Note"]) == (None, pay.NO_SALARY)
+    assert (rows["S3"]["Bonus"], rows["S3"]["Note"]) == (None, pay.NO_SCORE)
+    assert "T1" not in rows
+    assert pay.total(rows.values()) == 50000
+    text = text_of(bonus_page())
+    assert "no salary for them: Suda Jaidee" in text
+    assert "Not final" in text and "they have no score: Mana Jaidee" in text
+    assert "Boss Jaidee (TOP Management)" in text
+
+
+def test_closed_round_keeps_its_months_and_salaries():
+    ready_round({"S1": [["a", 100]]})
+    rate("a", "S1", 5)
+    first = rounds.current()["id"]
+    rounds.start_new("2027")
+    rate("a", "S1", 5)
+    following = rounds.current()
+    following["bonus_months"]["A"] = 4
+    rounds.save(following)
+    upload_people(employee("S1", salary=30000))
+
+    old = next(r for r in rounds.all_saved() if r["id"] == first)
+    assert bonus_rows(old)["S1"]["Bonus"] == 62500
+    assert bonus_rows()["S1"]["Bonus"] == 120000
+    assert rounds.start_new("2028")["bonus_months"]["A"] == 4
+
+
+def test_rounds_saved_before_bonuses_existed():
+    ready_round({"S1": [["a", 100]]})
+    rate("a", "S1", 5)
+
+    def make_old():
+        (path,) = pathlib.Path(store.data_dir(), "rounds").iterdir()
+        old = json.loads(path.read_text(encoding="utf-8"))
+        del old["bonus_months"], old["salaries"], old["adjustments"]
+        path.write_text(json.dumps(old), encoding="utf-8")
+
+    make_old()
+    assert bonus_rows()["S1"]["Bonus"] == 62500
+    rounds.close(rounds.current())
+    make_old()
+    app = bonus_page(show=False)
+    assert rounds.all_saved()[0]["bonus_months"] is None
+    assert rounds.current()["bonus_months"]["A"] == 2.5  # the next round
+    app.selectbox[0].select(rounds.all_saved()[0]["id"]).run()
+    assert not app.exception and not app.dataframe
+    assert "closed before the Bonus page was added" in text_of(app)
+
+
+def test_bonus_page_hides_the_amounts_until_asked():
+    ready_round({"S1": [["a", 100]]})
+    rate("a", "S1", 5)
+    app = bonus_page(show=False)
+    assert not {"Salary", "Bonus", "Adjust", "Result"} & set(app.dataframe[0].value.columns)
+    assert not app.metric and not app.button
+    app = bonus_page()
+    assert app.dataframe[0].value["Bonus"].tolist()[0] == 62500
+    assert [m.value for m in app.metric] == ["62,500.00", "1 of 3"]
+
+
+def test_bonus_excel_file_matches_the_table():
+    ready_round({"S1": [["a", 100]], "S2": [["a", 100]]})
+    upload_people(
+        employee("S1", "Som", department="IT"), employee("S2", "Suda", department="HR"),
+    )
+    rate("a", "S1", 5)
+    rounds.set_adjustments(rounds.current()["id"], "adjustments", {"S1": -250.75})
+    app = bonus_page()
+    app.selectbox[1].select("IT").run()
+    assert app.dataframe[0].value["Employee Code"].tolist() == ["S1"]
+    app.button[0].click().run()
+    assert not app.exception and not app.error
+    folder = pathlib.Path(os.environ["TREND_PERFORMANCE_REVIEW_DOWNLOADS"])
+    (path,) = folder.iterdir()
+    assert path.name == "Bonus 2026 - IT.xlsx"
+    sheet = openpyxl.load_workbook(path).active
+    headers, row = [[c.value for c in r] for r in sheet.iter_rows()]
+    assert headers == app.dataframe[0].value.columns.tolist()
+    found = dict(zip(headers, row))
+    assert (found["Name"], found["Salary"], found["Bonus months"], found["Bonus"]) == (
+        "Som Jaidee", 25000, 2.5, 62500)
+    assert (found["Adjust"], found["Result"]) == (-250.75, 62249.25)
+
+
+def test_a_name_never_becomes_an_excel_formula():
+    ready_round()
+    rows = [bonus_rows()["S1"] | {"Name": "=1+1"}]
+    sheet = openpyxl.load_workbook(io.BytesIO(pay.workbook(pay.BONUS, rows))).active
+    assert (sheet["B2"].value, sheet["B2"].data_type) == ("=1+1", "s")
+
+
+def test_adjusting_a_bonus():
+    ready_round({"S1": [["a", 100]], "S2": [["a", 100]], "S3": [["a", 100]]})
+    rate("a", "S1", 5)
+    rate("a", "S2", 3)
+    round_id = rounds.current()["id"]
+    rounds.set_adjustments(round_id, "adjustments", {"S1": 1500.5, "S2": -30000, "S3": 700})
+    rows = bonus_rows()
+    assert [rows["S1"][n] for n in ("Bonus", "Adjust", "Result")] == [62500, 1500.5, 64000.5]
+    assert rows["S2"]["Result"] == -5000
+    assert (rows["S3"]["Adjust"], rows["S3"]["Result"]) == (700, None)  # no score
+    assert pay.total(rows.values()) == 59000.5
+    app = bonus_page()
+    assert [m.value for m in app.metric] == ["59,000.50", "1 of 3"]
+    assert "below 0. Please check Adjust for: Suda Jaidee" in text_of(app)
+
+    rounds.set_adjustments(round_id, "adjustments", {"S1": None, "S2": 0})
+    assert rounds.current()["adjustments"] == {"S3": 700}
+    assert bonus_rows()["S1"]["Result"] == 62500
+
+
+def test_adjustments_typed_in_the_table(monkeypatch):
+    ready_round({"S1": [["a", 100]], "S2": [["a", 100]]})
+    rate("a", "S1", 5)
+    round_id = rounds.current()["id"]
+    state = {}
+    monkeypatch.setattr(page_pay.st, "session_state", state)
+
+    def typed(edits):
+        state["k"] = {"edited_rows": edits}
+        page_pay._save_adjustments(pay.BONUS, round_id, ["S1", "S2"], "k")
+        return rounds.current()["adjustments"]
+
+    assert typed({0: {"Adjust": 500}}) == {"S1": 500}
+    assert typed({0: {"Adjust": 500}, 1: {"Adjust": -20.255}}) == {"S1": 500, "S2": -20.26}
+    rounds.set_adjustments(round_id, "adjustments", {"S1": 900})  # changed in another window
+    assert typed({0: {"Adjust": 500}, 1: {"Adjust": 10}}) == {"S1": 900, "S2": 10}
+    assert typed({0: {"Adjust": None}, 1: {"Adjust": 10}}) == {"S2": 10}
+    rounds.start_new("2027")
+    typed({0: {"Adjust": 1}})
+    assert "no longer open" in state["k|error"]
+    assert rounds.current()["adjustments"] == {}
+
+
+def test_a_closed_round_keeps_its_adjustments():
+    ready_round({"S1": [["a", 100]]})
+    rate("a", "S1", 5)
+    first = rounds.current()["id"]
+    rounds.set_adjustments(first, "adjustments", {"S1": 100})
+    rounds.start_new("2027")
+    assert rounds.current()["adjustments"] == {}
+    app = bonus_page(show=False)
+    app.selectbox[0].select(first).run()
+    app.toggle[0].set_value(True).run()
+    assert not app.exception
+    assert app.dataframe[0].value["Result"].tolist()[0] == 62600
+    assert "nothing here changes any more" in text_of(app)
+    assert "Type in the Adjust column" not in text_of(app)
+
+
+def test_bonus_months_are_changed_in_config():
+    ready_round({"S1": [["a", 100]]})
+    rate("a", "S1", 5)
+    app = open_page("page_config")
+    boxes = grade_boxes(app)
+    assert [b.value for b in boxes] == [2.5, 2, 1, 0.5, 0, 8, 5, 3, 1, 0]
+    boxes[0].set_value(3.25)
+    next(b for b in app.button if b.label == "Save bonus months").click().run()
+    assert not app.exception
+    document = rounds.current()
+    assert document["bonus_months"] == {"A": 3.25, "B": 2, "C": 1, "D": 0.5, "E": 0}
+    assert document["increase_percent"] == {"A": 8, "B": 5, "C": 3, "D": 1, "E": 0}
+    assert document["ratings"]["a"]["S1"]  # nothing else changed
+    assert bonus_page().dataframe[0].value["Bonus"].tolist()[0] == 81250
+
+
+@BOTH
+def test_pay_pages_before_any_setup_and_on_an_evaluators_pc(pc, kind):
+    assert "Upload the employee file" in text_of(pay_page(kind, show=False))
+    ready_round()
+    setup = share.setup_file(rounds.current(), "a")[1]
+    pc("ann")
+    share.open_setup(setup)
+    app = pay_page(kind, show=False)
+    assert "by HR" in text_of(app) and not app.dataframe and not app.toggle
+    assert not grade_boxes(open_page("page_config"))
+
+
+@pytest.mark.parametrize("rating, letter, raised, new", [
+    (5, "A", 2000, 27000), (4, "B", 1250, 26250), (3, "C", 750, 25750),
+    (2, "D", 250, 25250), (1, "E", 0, 25000),
+])
+def test_increase_of_each_grade(rating, letter, raised, new):
+    ready_round({"S1": [["a", 100]]})  # salary 25,000
+    rate("a", "S1", rating)
+    row = pay_rows(pay.PAYROLL)["S1"]
+    assert (row["Grade"], row["Increase"], row["Result"], row["New salary"]) == (
+        letter, raised, raised, new)
+
+
+def test_new_salary_with_an_adjustment():
+    ready_round({"S1": [["a", 100]], "S2": [["a", 100]], "S3": [["a", 100]]})
+    upload_people(
+        employee("S1", "Som", salary=30000), employee("S2", "Suda", salary=32500.55),
+        employee("S3", "Mana", salary=40000),
+    )
+    rate("a", "S1", 4)
+    rate("a", "S2", 3)
+    rounds.set_adjustments(rounds.current()["id"], "increase_adjustments", {"S1": 200})
+    rows = pay_rows(pay.PAYROLL)
+    assert [rows["S1"][n] for n in ("Increase %", "Increase", "Result", "New salary")] == [
+        5, 1500, 1700, 31700]
+    assert (rows["S2"]["Increase"], rows["S2"]["New salary"]) == (975.02, 33475.57)
+    assert (rows["S3"]["Result"], rows["S3"]["New salary"]) == (None, None)  # no score
+    # S3 is left out of all three totals, so that they add up.
+    app = pay_page(pay.PAYROLL)
+    assert [m.value for m in app.metric] == ["62,500.55", "2,675.02", "65,175.57"]
+    assert "No increase yet, because they have no score: Mana Jaidee" in text_of(app)
+
+
+def test_bonus_and_payroll_adjustments_are_separate(monkeypatch):
+    ready_round({"S1": [["a", 100]]})
+    rate("a", "S1", 5)
+    round_id = rounds.current()["id"]
+    state = {"k": {"edited_rows": {0: {"Adjust": -3000}}}}
+    with monkeypatch.context() as patch:
+        patch.setattr(page_pay.st, "session_state", state)
+        page_pay._save_adjustments(pay.PAYROLL, round_id, ["S1"], "k")
+    assert rounds.current()["increase_adjustments"] == {"S1": -3000}
+    assert rounds.current()["adjustments"] == {}
+    assert bonus_rows()["S1"]["Result"] == 62500
+    app = pay_page(pay.PAYROLL)
+    assert app.dataframe[0].value["New salary"].tolist()[0] == 24000
+    assert "below 0. Please check Adjust for: Som Jaidee" in text_of(app)
+
+
+def test_closed_round_keeps_its_payroll():
+    ready_round({"S1": [["a", 100]]})
+    rate("a", "S1", 5)
+    document = rounds.current()
+    document["increase_percent"]["A"] = 10
+    rounds.save(document)
+    rounds.set_adjustments(document["id"], "increase_adjustments", {"S1": 100})
+    following = rounds.start_new("2027")
+    assert following["increase_percent"]["A"] == 10
+    assert following["increase_adjustments"] == {}
+    following["increase_percent"]["A"] = 1
+    rounds.save(following)
+    upload_people(employee("S1", salary=99999))
+    old = next(r for r in rounds.all_saved() if r["id"] == document["id"])
+    assert pay_rows(pay.PAYROLL, old)["S1"]["New salary"] == 27600
+
+
+def test_rounds_saved_before_payroll_existed():
+    ready_round({"S1": [["a", 100]]})
+    rate("a", "S1", 5)
+    rounds.close(rounds.current())
+    (path,) = pathlib.Path(store.data_dir(), "rounds").iterdir()
+    old = json.loads(path.read_text(encoding="utf-8"))
+    del old["increase_percent"], old["increase_adjustments"]
+    path.write_text(json.dumps(old), encoding="utf-8")
+    app = pay_page(pay.PAYROLL, show=False)
+    app.selectbox[0].select(old["id"]).run()
+    assert not app.exception and not app.dataframe
+    assert "closed before the Payroll page was added" in text_of(app)
+    assert bonus_rows(rounds.all_saved()[0])["S1"]["Bonus"] == 62500  # still there
+    assert rounds.current()["increase_percent"]["A"] == 8
+
+
+def test_payroll_hides_the_amounts_and_saves_excel():
+    ready_round({"S1": [["a", 100]]})
+    rate("a", "S1", 5)
+    app = pay_page(pay.PAYROLL, show=False)
+    assert not set(pay.PAYROLL.amounts) & set(app.dataframe[0].value.columns)
+    assert not app.metric and not app.button
+    app = pay_page(pay.PAYROLL)
+    app.button[0].click().run()
+    assert not app.exception and not app.error
+    (path,) = pathlib.Path(os.environ["TREND_PERFORMANCE_REVIEW_DOWNLOADS"]).iterdir()
+    assert path.name == "Payroll 2026 - All departments.xlsx"
+    sheet = openpyxl.load_workbook(path).active
+    headers, first, *others = [[c.value for c in r] for r in sheet.iter_rows()]
+    assert headers == app.dataframe[0].value.columns.tolist() and len(others) == 2
+    found = dict(zip(headers, first))
+    assert (found["Increase %"], found["Salary"], found["New salary"]) == (8, 25000, 27000)
+
+
+def test_config_order_and_payroll_percentages():
+    ready_round({"S1": [["a", 100]]})
+    rate("a", "S1", 5)
+    app = open_page("page_config")
+    assert [h.value for h in app.subheader] == [
+        "Evaluation round", "Criteria weights", "Evaluators", "Bonus months",
+        "Payroll increase (%)",
+    ]
+    grade_boxes(app)[5].set_value(7.5)
+    next(b for b in app.button if b.label == "Save payroll increase (%)").click().run()
+    assert not app.exception
+    document = rounds.current()
+    assert document["increase_percent"] == {"A": 7.5, "B": 5, "C": 3, "D": 1, "E": 0}
+    assert document["bonus_months"]["A"] == 2.5
+    assert pay_rows(pay.PAYROLL)["S1"]["New salary"] == 26875

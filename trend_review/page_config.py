@@ -1,10 +1,11 @@
-"""Config page: the round, the criteria weights, and who evaluates whom."""
+"""Config page: the round, the criteria weights, who evaluates whom, and
+the bonus months and payroll percentages."""
 
 import pandas as pd
 import streamlit as st
 
-from . import rounds, store
-from .criteria import CRITERIA, LEVELS, level_key
+from . import pay, rounds, store
+from .criteria import CRITERIA, GRADES, LEVELS, level_key
 from .scoring import weight_total_ok
 
 SLOTS = range(1, rounds.MAX_EVALUATORS + 1)
@@ -36,6 +37,16 @@ def render():
     _weights_section(document)
     st.divider()
     _evaluators_section(document, everyone)
+    st.divider()
+    _rates_section(
+        document, pay.BONUS, "Bonus months",
+        "Result = (bonus months x salary) + adjust, on the Bonus page.",
+    )
+    st.divider()
+    _rates_section(
+        document, pay.PAYROLL, "Payroll increase (%)",
+        "Result = (% x salary) + adjust, on the Payroll page.",
+    )
 
 
 def _version(name):
@@ -80,7 +91,8 @@ def _round_section(document):
         st.write(
             f"This closes round {document['name']}. Its results stay available in "
             "Evaluation, but can no longer be changed. The new round starts with the "
-            "same weights and evaluators, and no ratings."
+            "same weights, evaluators, bonus months and payroll percentages, and no "
+            "ratings."
         )
         with st.form("config_new_round", border=False):
             name = st.text_input("Name of the new round", max_chars=60).strip()
@@ -406,3 +418,25 @@ def _assignment_save(document, edited):
     missing = len(edited) - len(assignments) - len(problems)
     if missing:
         st.caption(f"Employees without an evaluator: {missing}")
+
+
+# --- bonus months and payroll percentages --------------------------------
+
+
+def _rates_section(document, kind, title, formula):
+    st.subheader(title)
+    st.caption(
+        f"{formula} The same for every level and department. "
+        f"Changes apply to round {document['name']} and the rounds after it."
+    )
+    with st.form(f"config_{kind.rates}", border=False):
+        rates = {
+            letter: column.number_input(
+                f"Grade {letter}", min_value=0.0, step=0.5, format="%g",
+                value=float(document[kind.rates][letter]), help=meaning,
+            )
+            for column, (_, letter, meaning) in zip(st.columns(len(GRADES)), GRADES)
+        }
+        if st.form_submit_button(f"Save {title[0].lower()}{title[1:]}", type="primary"):
+            document[kind.rates] = rates
+            _save(document, f"{title} saved.")

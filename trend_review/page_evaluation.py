@@ -47,7 +47,7 @@ def render():
         _share_view(document)
 
 
-def _remembered(label, options, key, **kwargs):
+def remembered(label, options, key, **kwargs):
     """A selectbox whose choice survives switching views and pages (Streamlit
     forgets a widget as soon as it isn't drawn)."""
     memory = f"{key}_memory"
@@ -99,7 +99,7 @@ def _score_view(document, everyone):
 
     left, right = st.columns(2)
     with left:
-        evaluator = _remembered(
+        evaluator = remembered(
             "Evaluator", evaluators, "evaluation_evaluator",
             format_func=document["evaluators"].get,
         )
@@ -110,7 +110,7 @@ def _score_view(document, everyone):
             summary.own_score(document, evaluator, person).done
         )
     with right:
-        department = _remembered(
+        department = remembered(
             "Department", sorted(done), "evaluation_department",
             format_func=lambda d: _department_label(d, done[d]),
         )
@@ -343,11 +343,11 @@ def _guide(level):
 # --- results -------------------------------------------------------------
 
 
-def _choose_round(current):
+def choose_round(current):
     saved = {r["id"]: r for r in rounds.all_saved()}
     saved.setdefault(current["id"], current)
     ids = sorted(saved, key=lambda i: saved[i]["created_at"], reverse=True)
-    chosen = _remembered(
+    chosen = remembered(
         "Round", ids, "results_round",
         format_func=lambda i: saved[i]["name"]
         + (" (closed)" if saved[i]["closed_at"] else ""),
@@ -370,13 +370,13 @@ def _progress_note(document, people, results):
 def _results_view(current):
     left, right = st.columns(2)
     with left:
-        document = _choose_round(current)
+        document = choose_round(current)
     people, without = rounds.split_by_criteria(rounds.people(document))
     if not people:
         st.info("This round has no employees to show.")
         return
     with right:
-        department = _remembered(
+        department = remembered(
             "Department", sorted({p["department"] for p in people}), "results_department"
         )
 
@@ -552,7 +552,7 @@ def _details(document, people):
 
 
 def _summary_view(current):
-    document = _choose_round(current)
+    document = choose_round(current)
     people, without = rounds.split_by_criteria(rounds.people(document))
     if not people:
         st.info("This round has no employees to show.")
