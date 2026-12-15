@@ -33,9 +33,11 @@ jobs:
 
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.13.1"  # same as the .venv build.bat uses
           cache: pip
-          cache-dependency-path: requirements*.txt
+          cache-dependency-path: |
+            requirements*.txt
+            constraints.txt
 
       - name: Install build dependencies
         run: python -m pip install -r requirements-build.txt
@@ -69,9 +71,11 @@ jobs:
 
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.13.1"  # same as the .venv build.bat uses
           cache: pip
-          cache-dependency-path: requirements*.txt
+          cache-dependency-path: |
+            requirements*.txt
+            constraints.txt
 
       - name: Install build dependencies
         run: python -m pip install -r requirements-build.txt

@@ -221,6 +221,20 @@ Notes for colleagues:
 - Send the setup file, **not a zip of the app folder**. Windows marks files
   extracted from a downloaded zip, and the app then refuses to start.
 
+### Updating the libraries
+
+`constraints.txt` fixes the exact version of every library, so `build.bat` and
+GitHub build with the same ones. Nothing updates by itself. To update one:
+
+1. Change its number in `constraints.txt`. If pip then reports a conflict,
+   change the library it names too.
+2. Run `build.bat`. It installs the new version and runs the tests.
+3. Try the program, commit `constraints.txt`, and run the GitHub build for the
+   Mac, whose own libraries can't be tried on Windows.
+
+The Python version is set in `.github/workflows/build.yml` (3.13.1). Keep it the
+same as the one in `.venv`.
+
 ### Building on GitHub (Windows and Mac)
 
 A Mac app can only be built on a Mac, so GitHub builds it, on its own
@@ -271,5 +285,6 @@ Notes for Mac colleagues:
 - `trend_review/page_employee.py`, `page_evaluation.py`, `page_config.py` - the pages
 - `trend_review/page_pay.py` - the Bonus and Payroll pages, which share their code
 - `build_exe.py`, `installer.iss`, `build.bat` - packaging
+- `requirements.txt`, `requirements-build.txt`, `constraints.txt` - libraries, and their exact versions
 - `.github/workflows/build.yml` - builds the Windows and Mac installers on GitHub
 - `tests/` - automated tests, using made-up data

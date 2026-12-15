@@ -1,3 +1,5 @@
+# Exact versions are in constraints.txt; the ranges here are what's allowed.
+-c constraints.txt
 streamlit>=1.68
 pandas>=2.2
 xlrd>=2.0
