@@ -854,9 +854,9 @@ def test_printout_from_the_page(pc, monkeypatch):
 
 def test_real_pdf_has_one_page_per_employee():
     try:
-        printout._edge()
+        printout._browser()
     except printout.PrintError:
-        pytest.skip("Edge not on this PC")
+        pytest.skip("Neither Edge nor Chrome on this computer")
     ready_round()
     for code in ("S1", "S2"):
         rate("a", code, 4)

@@ -1,14 +1,16 @@
-"""Uploaded data, kept between runs, per Windows user.
+"""Uploaded data, kept between runs, per user of the computer.
 
-Lives in %LOCALAPPDATA%\\TREND-performance-review\\ - outside the install
-folder, so upgrades never touch it. One file per upload (employees.json,
-leave.json), so replacing one leaves the other alone. Evaluation rounds are
+Lives in %LOCALAPPDATA%\\TREND-performance-review\\ on Windows and in
+~/Library/Application Support/TREND-performance-review/ on a Mac - outside
+the program's own folder, so upgrades never touch it. One file per upload
+(employees.json, leave.json), so replacing one leaves the other alone. Evaluation rounds are
 kept apart from both, in rounds\\ (see rounds.py).
 """
 
 import datetime as dt
 import json
 import os
+import sys
 import tempfile
 
 VERSION = 1
@@ -24,7 +26,10 @@ def data_dir():
     override = os.environ.get("TREND_PERFORMANCE_REVIEW_DATA")  # used by tests
     if override:
         return override
-    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    if sys.platform == "darwin":
+        base = os.path.join(os.path.expanduser("~"), "Library", "Application Support")
+    else:
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
     return os.path.join(base, "TREND-performance-review")
 
 

@@ -1,8 +1,9 @@
 """Printed results: one A4 page per employee, as a PDF.
 
-The page is written as HTML and turned into a PDF by Microsoft Edge, which
-every Windows 10/11 PC has and which places Thai vowels and tone marks
-correctly.
+The page is written as HTML and turned into a PDF by a Chromium browser,
+which places Thai vowels and tone marks correctly: Microsoft Edge, which every
+Windows 10/11 PC has, or Google Chrome. On a Mac either of the two is used,
+whichever is installed.
 """
 
 import datetime as dt
@@ -10,6 +11,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from html import escape
@@ -25,7 +27,7 @@ LEAVE_LABELS = [
     ("Business Leave", "ลากิจ (Business)"),
     ("Leave without pay", "ลาไม่รับค่าจ้าง (Without pay)"),
 ]
-EDGE_TIMEOUT = 60  # seconds
+BROWSER_TIMEOUT = 60  # seconds
 
 
 class PrintError(Exception):
@@ -38,7 +40,7 @@ _STYLE = """
 @page { size: A4; margin: 10mm 12mm; }
 * { box-sizing: border-box; }
 body { margin: 0; color: #1f2328; background: #fff;
-       font: 10pt/1.4 "Leelawadee UI", Tahoma, sans-serif; }
+       font: 10pt/1.4 "Leelawadee UI", "Sukhumvit Set", Thonburi, Tahoma, sans-serif; }
 /* 1mm short of the printable height, so rounding can't push out a blank page */
 .page { width: 186mm; min-height: 276mm; display: flex; flex-direction: column;
         break-after: page; }
@@ -192,21 +194,42 @@ def _score(value):
 # --- PDF -----------------------------------------------------------------
 
 
-def _edge():
-    for variable in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
-        path = os.path.join(
-            os.environ.get(variable, ""), "Microsoft", "Edge", "Application", "msedge.exe"
-        )
+def _browser_candidates():
+    """(name, path) of each browser that can make the PDF, best first."""
+    if sys.platform == "darwin":
+        apps = [os.path.join(root, "Applications")
+                for root in ("/", os.path.expanduser("~"))]
+        return [
+            (name, os.path.join(folder, f"{name}.app", "Contents", "MacOS", name))
+            for name in ("Microsoft Edge", "Google Chrome")
+            for folder in apps
+        ]
+    roots = [os.environ.get(v, "") for v in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
+    return [
+        ("Microsoft Edge", os.path.join(root, "Microsoft", "Edge", "Application", "msedge.exe"))
+        for root in roots
+    ] + [
+        ("Google Chrome", os.path.join(root, "Google", "Chrome", "Application", "chrome.exe"))
+        for root in roots
+    ]
+
+
+def _browser():
+    """(name, path) of the browser that makes the PDF."""
+    for name, path in _browser_candidates():
         if os.path.isfile(path):
-            return path
-    raise PrintError("Microsoft Edge was not found on this PC. It is needed to make the PDF.")
+            return name, path
+    raise PrintError(
+        "Neither Microsoft Edge nor Google Chrome was found on this computer. "
+        "One of them is needed to make the PDF."
+    )
 
 
 def to_pdf(page):
     """HTML text -> PDF bytes."""
-    edge = _edge()
-    deadline = time.monotonic() + EDGE_TIMEOUT
-    # A profile folder of its own: otherwise an Edge window that is already
+    name, browser = _browser()
+    deadline = time.monotonic() + BROWSER_TIMEOUT
+    # A profile folder of its own: otherwise a browser window that is already
     # open would take over the job, and nothing would be written. It also holds
     # the page itself, which is personal data and goes when the folder does.
     folder = tempfile.mkdtemp(prefix="trend-review-")
@@ -216,23 +239,24 @@ def to_pdf(page):
         try:
             done = subprocess.run(
                 [
-                    edge, "--headless", "--disable-gpu",
-                    "--edge-skip-compat-layer-relaunch",  # or it returns too early
+                    browser, "--headless", "--disable-gpu",
+                    # Edge on Windows returns too early without it; Chrome ignores it.
+                    "--edge-skip-compat-layer-relaunch",
                     "--no-first-run", "--disable-extensions",
                     f"--user-data-dir={pathlib.Path(folder, 'profile')}",
                     "--no-pdf-header-footer", f"--print-to-pdf={target}", source.as_uri(),
                 ],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                timeout=EDGE_TIMEOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                timeout=BROWSER_TIMEOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         except subprocess.TimeoutExpired as exc:
             raise PrintError("Making the PDF took too long. Please try again.") from exc
         except OSError as exc:
-            raise PrintError(f"Microsoft Edge could not be started ({exc}).") from exc
+            raise PrintError(f"{name} could not be started ({exc}).") from exc
         # Some versions hand over to a second process and return at once.
         while not _finished(data := _read(target)):
             if done.returncode or time.monotonic() > deadline:
-                raise PrintError("Microsoft Edge could not make the PDF. Please try again.")
+                raise PrintError(f"{name} could not make the PDF. Please try again.")
             time.sleep(0.2)
         return data
     finally:
@@ -251,7 +275,7 @@ def _finished(data):
 
 
 def _remove(folder):
-    """Edge may hold on to its files for a moment after it has finished."""
+    """The browser may hold on to its files for a moment after it has finished."""
     for _ in range(20):
         shutil.rmtree(folder, ignore_errors=True)
         if not os.path.exists(folder):
@@ -265,6 +289,11 @@ def open_file(path):
     if os.environ.get("TREND_PERFORMANCE_REVIEW_DOWNLOADS"):  # tests
         return
     try:
-        os.startfile(path)
+        if sys.platform == "win32":
+            os.startfile(path)
+        else:
+            opener = "open" if sys.platform == "darwin" else "xdg-open"
+            subprocess.Popen([opener, path], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError:
         pass

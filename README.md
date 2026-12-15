@@ -22,6 +22,14 @@ python -m venv .venv
 
 Then double-click `run.bat`.
 
+On a Mac (Terminal, in the project folder):
+
+```
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements-build.txt
+.venv/bin/python launcher.py
+```
+
 ## Employee details
 
 | Table column | Source file | Excel column |
@@ -109,7 +117,8 @@ never the salary. Evaluators' names and their own ratings are only included if
 ticked. Results that can still change are marked "Not final". Long comments are
 made smaller to fit; only very long ones run on to a second page.
 
-The PDF is made by Microsoft Edge, which is part of Windows. Evaluators' PCs
+The PDF is made by Microsoft Edge, which is part of Windows, or by Google
+Chrome if Edge is missing. A Mac needs one of the two installed. Evaluators' PCs
 don't have this section, as they only hold their own ratings.
 
 ### Summary
@@ -183,9 +192,10 @@ Evaluators' PCs don't show these pages' figures.
 Each upload replaces what was saved from that file only; the other file's data
 stays. A file that can't be read changes nothing.
 
-Data is in `%LOCALAPPDATA%\TREND-performance-review\` (`employees.json`,
-`leave.json`, and one file per evaluation round in `rounds\`), separately for
-each Windows user. Uploading new files never changes ratings or comments: they
+Data is in `%LOCALAPPDATA%\TREND-performance-review\` on Windows and in
+`~/Library/Application Support/TREND-performance-review/` on a Mac
+(`employees.json`, `leave.json`, and one file per evaluation round in
+`rounds\`), separately for each user of the computer. Uploading new files never changes ratings or comments: they
 are kept by employee code. Someone missing from a new file is hidden, and comes
 back with their ratings if a later file has them. If an employee's *code*
 changes, the program sees a new person. **Copy this folder
@@ -211,6 +221,41 @@ Notes for colleagues:
 - Send the setup file, **not a zip of the app folder**. Windows marks files
   extracted from a downloaded zip, and the app then refuses to start.
 
+### Building on GitHub (Windows and Mac)
+
+A Mac app can only be built on a Mac, so GitHub builds it, on its own
+computers, with `.github/workflows/build.yml`:
+
+- **Test build:** on GitHub, open the repository's **Actions** tab →
+  **Build installers** → **Run workflow**, and choose both, windows or mac.
+  After a few minutes the files are at the bottom of that run's page
+  (`windows-installer`, `mac-app`, each as a zip), for 7 days.
+- **Release:** tag the version and push the tag:
+
+  ```
+  git tag v1.3
+  git push origin v1.3
+  ```
+
+  This builds both and puts them on a permanent **Releases** page for `v1.3`.
+  Send colleagues that page's link.
+
+Every build starts on a clean machine and runs the tests first. `build.bat`
+still works on your own PC as before.
+
+Notes for Mac colleagues:
+
+- The Mac build is for Macs with an Apple chip (M1 or newer).
+- Open the `.dmg` and drag the app onto **Applications**. To remove it, drag
+  it from Applications to the Trash.
+- The app isn't signed by an Apple developer, so the first time macOS says it
+  can't check the app: click **Done**, then open **System Settings → Privacy &
+  Security**, scroll down and click **Open Anyway** next to TREND Performance
+  Review. After that it opens normally.
+- If macOS instead says the app "is damaged", run this once in Terminal, then
+  open the app again:
+  `xattr -dr com.apple.quarantine "/Applications/TREND Performance Review.app"`
+
 ## Files
 
 - `app.py` - page router, the file Streamlit runs
@@ -226,4 +271,5 @@ Notes for colleagues:
 - `trend_review/page_employee.py`, `page_evaluation.py`, `page_config.py` - the pages
 - `trend_review/page_pay.py` - the Bonus and Payroll pages, which share their code
 - `build_exe.py`, `installer.iss`, `build.bat` - packaging
+- `.github/workflows/build.yml` - builds the Windows and Mac installers on GitHub
 - `tests/` - automated tests, using made-up data

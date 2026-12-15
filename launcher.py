@@ -30,7 +30,7 @@ LOADING_HTML = """<!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>
   html, body { height: 100%; margin: 0; background: #fff; }
   body { display: flex; align-items: center; justify-content: center;
-         font-family: "Segoe UI", sans-serif; color: #31333f; }
+         font-family: "Segoe UI", -apple-system, sans-serif; color: #31333f; }
   .box { text-align: center; }
   h1 { font-size: 22px; font-weight: 600; margin: 0 0 24px; }
   .spinner { width: 44px; height: 44px; margin: 0 auto 20px;
