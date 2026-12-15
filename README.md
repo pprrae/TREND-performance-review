@@ -163,6 +163,15 @@ evaluators, ratings, comments and adjustments. Its weights, bonus months and
 percentages, the employee files and closed rounds stay. Scores for setup files
 already sent can't be imported afterwards.
 
+**Stop using HR's setup** is shown in Config on an evaluator's PC instead. It is for
+a PC that should do HR's work from now on. After asking, it takes HR's round with its
+employees, ratings and comments off this PC, so create and send the score file first.
+Config can then be changed, starting from HR's weights and without evaluators. This
+is a separate round: score files for HR's round can't be imported into it. To move
+HR's work to another PC in the middle of a round, copy HR's whole data folder there
+instead, with the program closed on both PCs, and stop using the old one. That folder
+contains salaries.
+
 The cleared round is kept in `cleared rounds\` in the data folder (see Saved data).
 To bring it back, close the program, take the newest file out of `rounds\`, and
 move the cleared one in there without renaming it.

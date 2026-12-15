@@ -344,11 +344,9 @@ def _guide(level):
 
 
 def choose_round(current):
-    saved = {r["id"]: r for r in rounds.all_saved()}
-    saved.setdefault(current["id"], current)
-    ids = sorted(saved, key=lambda i: saved[i]["created_at"], reverse=True)
+    saved = {r["id"]: r for r in rounds.to_choose_from(current)}
     chosen = remembered(
-        "Round", ids, "results_round",
+        "Round", list(saved), "results_round",
         format_func=lambda i: saved[i]["name"]
         + (" (closed)" if saved[i]["closed_at"] else ""),
     )

@@ -26,17 +26,15 @@ def render():
     note = st.session_state.pop(NOTE, None)
     if note:
         st.toast(note, icon="✅")  # the page is long; this shows wherever you are
-    backup = st.session_state.pop(CLEARED, None)
-    if backup:
-        st.success(
-            "The setup is cleared. To open a setup file from HR, go to Evaluation > "
-            f"Share files. A copy of what was cleared is kept in `{backup}`."
-        )
+    cleared = st.session_state.pop(CLEARED, None)
+    if cleared:
+        st.success(cleared)
     if document["managed"]:
         st.info(
             f"Round {document['name']} was set up by HR, so these settings are view-only. "
             "To change them, ask HR for a new setup file."
         )
+        _stop_managed(document)
         _weights_view_only(document)
         return
 
@@ -117,7 +115,7 @@ def _new_round(document):
             if st.form_submit_button("Start new round"):
                 if not name:
                     st.error("Please enter a name.")
-                elif name in {r["name"] for r in rounds.all_saved()}:
+                elif name in {r["name"] for r in rounds.to_choose_from(document)}:
                     st.error(f"There is already a round called {name}.")
                 elif not sure:
                     st.error("Please tick the box to confirm.")
@@ -133,19 +131,23 @@ def _new_round(document):
                     st.rerun()
 
 
+def _rated(document):
+    """How many employees have ratings, from any evaluator."""
+    return len({
+        code for given in document["ratings"].values()
+        for code, ratings in given.items() if ratings
+    })
+
+
 def _clear_setup(document):
     with st.expander("Clear this setup"):
-        rated = {
-            code for given in document["ratings"].values()
-            for code, ratings in given.items() if ratings
-        }
         st.write(
             f"For when round {document['name']} was only a test, or was set up by accident "
             "on an evaluator's PC. A setup file from HR can only be opened after this."
         )
         st.write(
             f"It removes the evaluators ({len(document['evaluators'])}) and who they "
-            f"score, and all ratings (employees rated: {len(rated)}), comments and "
+            f"score, and all ratings (employees rated: {_rated(document)}), comments and "
             "adjustments of this round. The employee files, weights, bonus months, "
             "payroll percentages and closed rounds stay."
         )
@@ -153,23 +155,61 @@ def _clear_setup(document):
             "If you are HR and have already sent setup files for this round, the scores "
             "that come back can't be imported any more."
         )
-        with st.form("config_clear", border=False):
-            sure = st.checkbox(f"Clear the setup and ratings of round {document['name']}")
-            if not st.form_submit_button("Clear this setup"):
-                return
-            if not sure:
-                st.error("Please tick the box to confirm.")
-                return
-            try:
-                backup = rounds.clear(document)
-            except OSError as exc:
-                st.error(f"Nothing was cleared: {exc}")
-                return
-        st.session_state.pop("config_assign_base", None)
-        _redraw("assign")
-        _redraw("names")
-        st.session_state[CLEARED] = backup
-        st.rerun()
+        _clear_form(
+            document, "Clear this setup",
+            f"Clear the setup and ratings of round {document['name']}",
+            "The setup is cleared. To open a setup file from HR, go to Evaluation > "
+            "Share files.",
+        )
+
+
+def _stop_managed(document):
+    """On an evaluator's PC: the way back to a PC with settings of its own."""
+    with st.expander("Stop using HR's setup"):
+        st.write(
+            "For when this PC should do HR's work: set the weights, choose the evaluators "
+            "and collect the scores. Evaluators don't need this."
+        )
+        st.write(
+            f"It takes HR's round {document['name']} off this PC, with its employees and "
+            f"all ratings (employees rated: {_rated(document)}) and comments. Config can "
+            "then be changed, starting from the weights below and without evaluators. "
+            "Closed rounds and uploaded employee files stay."
+        )
+        st.warning(
+            "Have the ratings on this PC been sent to HR? If not, first create the score "
+            "file in Evaluation > Share files and send it."
+        )
+        st.caption(
+            "This starts a separate round. It doesn't take over the round on HR's PC: "
+            "score files for that round can't be imported here."
+        )
+        _clear_form(
+            document, "Stop using HR's setup",
+            f"Take HR's round {document['name']} and its ratings off this PC",
+            "This PC no longer uses HR's setup. Upload the employee file on the Employee "
+            "details page if it isn't there yet, then add the evaluators below.",
+        )
+
+
+def _clear_form(document, label, confirm, done):
+    with st.form("config_clear", border=False):
+        sure = st.checkbox(confirm)
+        if not st.form_submit_button(label):
+            return
+        if not sure:
+            st.error("Please tick the box to confirm.")
+            return
+        try:
+            backup = rounds.clear(document)
+        except OSError as exc:
+            st.error(f"Nothing was cleared: {exc}")
+            return
+    st.session_state.pop("config_assign_base", None)
+    _redraw("assign")
+    _redraw("names")
+    st.session_state[CLEARED] = f"{done} A copy of what was cleared is kept in `{backup}`."
+    st.rerun()
 
 
 # --- criteria weights ----------------------------------------------------

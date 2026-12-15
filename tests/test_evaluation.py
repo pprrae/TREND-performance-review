@@ -491,7 +491,8 @@ def test_config_is_view_only_on_an_evaluators_pc(pc):
     pc("ann")
     share.open_setup(setup)
     app = open_page("page_config")
-    assert "view-only" in text_of(app) and not app.button
+    assert "view-only" in text_of(app)
+    assert [b.label for b in app.button] == ["Stop using HR's setup"]
     assert "finished 0 of 2" in text_of(open_page("page_evaluation", "Share files"))
 
 
@@ -678,6 +679,85 @@ def test_clear_a_test_setup_and_open_the_file_from_hr(pc):
     assert document["managed"] and list(document["evaluators"].values()) == ["Ann"]
     assert not any(document["ratings"].values())
     assert "Clear this setup" not in [b.label for b in open_page("page_config").button]
+
+
+def test_an_evaluators_pc_can_stop_using_hrs_setup(pc):
+    document = ready_round()
+    document["weights"]["staff"] |= {"staff.1": 0, "staff.2": WEIGHTS["staff"]["staff.1"]
+                                     + WEIGHTS["staff"]["staff.2"]}
+    rounds.save(document)
+    setup = share.setup_file(document, "a")[1]
+    pc("ann")
+    share.open_setup(setup)
+    rate("a", "S1", 5)
+    rounds.set_comment(document["id"], "a", "S1", "Good")
+    managed = rounds.current()
+    scores = share.score_file(managed, "a")[1]
+
+    label = "Stop using HR's setup"
+    app = open_page("page_config")
+    assert "employees rated: 1" in text_of(app)
+    next(b for b in app.button if b.label == label).click().run()
+    assert "tick the box" in text_of(app) and rounds.current() == managed
+
+    app.checkbox[0].check()
+    next(b for b in app.button if b.label == label).click().run()
+    assert not app.exception and not app.error
+    assert "no longer uses HR's setup" in app.success[0].value
+    labels = [b.label for b in app.button]
+    assert "Save weights" in labels and "Save bonus months" in labels and label not in labels
+
+    own = rounds.current()
+    assert not own["managed"] and own["people"] is None and not rounds.has_content(own)
+    assert own["weights"] == document["weights"] and own["id"] != document["id"]
+    backups = list(pathlib.Path(store.data_dir(), "cleared rounds").glob("*/*.json"))
+    assert [store.read_json(b) for b in backups] == [managed]
+
+    # It now works as HR's PC, with a round of its own.
+    ready_round()
+    with pytest.raises(share.ShareError, match="not for the current round"):
+        share.read_scores(scores, rounds.current())
+    theirs = share.setup_file(rounds.current(), "b")[1]
+    pc("bob")
+    share.open_setup(theirs)
+    assert rounds.current()["managed"]
+
+
+def test_empty_rounds_left_by_clearing_are_not_listed(pc):
+    ready_round()
+    old = share.setup_file(rounds.current(), "a")[1]
+    rate("a", "S1", 5)
+    rounds.start_new("2027")
+    new = share.setup_file(rounds.current(), "a")[1]
+    pc("ann")
+    ready_round()
+    rounds.clear(rounds.current())  # a test setup
+    share.open_setup(old)
+    rounds.clear(rounds.current())  # "Stop using HR's setup"
+    share.open_setup(old)
+    rate("a", "S1", 4)
+    assert len(rounds.all_saved()) == 3
+    for view in ("Results", "Summary"):
+        app = open_page("page_evaluation", view)
+        chooser = next(s for s in app.selectbox if s.label == "Round")
+        assert chooser.options == ["2026"] and chooser.value == rounds.current()["id"]
+
+    share.open_setup(new)  # the next round: the finished one stays in the list
+    app = open_page("page_evaluation", "Results")
+    chooser = next(s for s in app.selectbox if s.label == "Round")
+    assert chooser.options == ["2027", "2026 (closed)"]
+    closed = rounds.to_choose_from(rounds.current())[1]
+    assert len(rounds.ratings_of(closed, "a", "S1")) == 10
+
+
+def test_stopping_by_mistake_the_same_setup_file_still_opens(pc):
+    setup = share.setup_file(ready_round(), "a")[1]
+    pc("ann")
+    share.open_setup(setup)
+    rounds.clear(rounds.current())
+    share.open_setup(setup)
+    document = rounds.current()
+    assert document["managed"] and [p["code"] for p in document["people"]] == ["S1", "S2"]
 
 
 # --- comments ---

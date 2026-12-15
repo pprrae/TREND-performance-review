@@ -114,6 +114,14 @@ def current():
     return _next_after(saved[0]) if saved else blank()
 
 
+def to_choose_from(document):
+    """The open round and the closed ones, newest first. Opening a setup file
+    after clear() leaves clear()'s empty round behind, still open: not a round
+    anyone worked in, so it isn't offered."""
+    others = [r for r in all_saved() if r["closed_at"] and r["id"] != document["id"]]
+    return sorted([document, *others], key=lambda r: r["created_at"], reverse=True)
+
+
 def save(document):
     store.write_json(os.path.join(_folder(), f"{document['id']}.json"), document)
 
@@ -326,6 +334,7 @@ def start_new(name):
 def clear(document):
     """Put the open round aside and start it again without evaluators, ratings,
     comments and adjustments. Its name, weights, bonus months and percentages stay.
+    A round from HR's setup file becomes this PC's own.
 
     The old round isn't deleted but moved out of rounds\\ -> its new path. The
     round gets a new id, so score files made for the old one can't be imported.
