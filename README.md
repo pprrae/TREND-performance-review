@@ -156,6 +156,17 @@ months, payroll percentages and adjustments are frozen and stay visible under
 Results, Summary, Bonus and Payroll. The new round starts with the same weights,
 evaluators, bonus months and percentages, but without adjustments.
 
+**Clear this setup** in Config is for a round that was only a test, or that was
+set up by accident on an evaluator's PC: a setup file from HR can't be opened
+while the PC has evaluators of its own. After asking, it removes the round's
+evaluators, ratings, comments and adjustments. Its weights, bonus months and
+percentages, the employee files and closed rounds stay. Scores for setup files
+already sent can't be imported afterwards.
+
+The cleared round is kept in `cleared rounds\` in the data folder (see Saved data).
+To bring it back, close the program, take the newest file out of `rounds\`, and
+move the cleared one in there without renaming it.
+
 ## Bonus and Payroll
 
 | Page | Calculation | Starting values |

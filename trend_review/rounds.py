@@ -258,16 +258,21 @@ def update_evaluators(document, names):
         seen.add(name.casefold())
 
     kept = {eid for eid, _ in cleaned if eid}
+    problems = []
     for eid, name in document["evaluators"].items():
-        if eid not in kept and any(document["ratings"].get(eid, {}).values()):
-            raise ValueError(f"{name} has already given ratings and can't be removed.")
-        if eid not in kept and document["comments"].get(eid):
-            raise ValueError(f"{name} has already written comments and can't be removed.")
-        if eid not in kept and assigned_to(document, eid):
-            raise ValueError(
-                f"{name} is still assigned to employees. "
-                "Take them out of the table below first."
+        if eid in kept:
+            continue
+        if any(document["ratings"].get(eid, {}).values()):
+            problems.append(f"{name} has already given ratings and can't be removed.")
+        elif document["comments"].get(eid):
+            problems.append(f"{name} has already written comments and can't be removed.")
+        elif assigned_to(document, eid):
+            problems.append(
+                f"{name} is still assigned to employees. Take them out of the table "
+                "below and click Save evaluators first."
             )
+    if problems:
+        raise ValueError("\n\n".join(problems))
     document["evaluators"] = {eid or new_id(): name for eid, name in cleaned}
 
 
@@ -316,3 +321,29 @@ def start_new(name):
     following = _next_after(previous, name)
     save(following)
     return following
+
+
+def clear(document):
+    """Put the open round aside and start it again without evaluators, ratings,
+    comments and adjustments. Its name, weights, bonus months and percentages stay.
+
+    The old round isn't deleted but moved out of rounds\\ -> its new path. The
+    round gets a new id, so score files made for the old one can't be imported.
+    """
+    again = blank(document["name"])
+    for key in ("weights", "bonus_months", "increase_percent"):
+        again[key] = copy.deepcopy(document[key])
+    old = os.path.join(_folder(), f"{document['id']}.json")
+    folder = os.path.join(
+        store.data_dir(), "cleared rounds", f"{dt.datetime.now():%Y-%m-%d %H%M%S}"
+    )
+    os.makedirs(folder, exist_ok=True)
+    # The same file name, so that moving it back is enough to restore it.
+    backup = os.path.join(folder, os.path.basename(old))
+    os.replace(old, backup)
+    try:
+        save(again)
+    except OSError:
+        os.replace(backup, old)
+        raise
+    return backup

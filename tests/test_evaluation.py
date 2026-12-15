@@ -558,6 +558,128 @@ def test_add_an_evaluator_from_config():
     assert list(rounds.current()["evaluators"].values()) == ["Som Jaidee"]
 
 
+def test_everyone_who_cannot_be_removed_is_named():
+    ready_round({"S1": [["c", 100]]})
+    rate("a", "S1", 3)
+    document = rounds.current()
+    rounds.set_comment(document["id"], "b", "S1", "Good")
+    document = rounds.current()
+    with pytest.raises(ValueError) as refused:
+        rounds.update_evaluators(document, [])
+    assert str(refused.value).split("\n\n") == [
+        "Ann has already given ratings and can't be removed.",
+        "Bob has already written comments and can't be removed.",
+        "Cat is still assigned to employees. Take them out of the table below and click "
+        "Save evaluators first.",
+    ]
+    assert len(document["evaluators"]) == 3
+
+
+def test_refused_names_are_explained_next_to_the_button():
+    document = ready_round()
+    document["evaluators"]["a"] = "som jaidee"
+    rounds.save(document)
+    app = open_page("page_config")
+    next(b for b in app.selectbox if b.label == "Add an evaluator").select("Som Jaidee")
+    next(b for b in app.button if b.label == "Add").click().run()
+    assert not app.exception
+    assert [e.value for e in app.error] == [
+        "Nothing was saved.\n\nSom Jaidee is in the list twice."
+    ]
+    order = [
+        e.label if e.type == "button" else str(getattr(e, "value", "")) for e in app.main
+    ]
+    message = next(i for i, v in enumerate(order) if v.startswith("Nothing was saved"))
+    assert order.index("Save names") < message < order.index("**2. Who scores each employee**")
+    assert len(rounds.current()["evaluators"]) == 3
+    assert not app.run().error  # gone once the user goes on
+
+
+# --- clearing a test setup ---
+
+
+def test_clearing_a_round_keeps_the_settings_and_a_backup():
+    ready_round()
+    rate("a", "S1", 5)
+    document = rounds.current()
+    rounds.set_comment(document["id"], "a", "S1", "Good")
+    rounds.set_adjustments(document["id"], "adjustments", {"S1": 100})
+    document = rounds.current()
+    document["bonus_months"]["A"] = 4
+    document["increase_percent"]["A"] = 9
+    document["weights"]["staff"]["staff.1"] = 0
+    rounds.save(document)
+
+    backup = rounds.clear(document)
+    cleared = rounds.current()
+    assert not rounds.has_content(cleared) and cleared["id"] != document["id"]
+    for key in ("assignments", "comments", "adjustments", "increase_adjustments"):
+        assert cleared[key] == {}
+    for key in ("name", "weights", "bonus_months", "increase_percent"):
+        assert cleared[key] == document[key]
+    assert [r["id"] for r in rounds.all_saved()] == [cleared["id"]]
+    assert store.read_json(backup) == document
+    assert store.load("employees")["records"]
+
+    # Restoring it by hand, as the README says.
+    folder = pathlib.Path(store.data_dir(), "rounds")
+    (folder / f"{cleared['id']}.json").unlink()
+    pathlib.Path(backup).rename(folder / pathlib.Path(backup).name)
+    assert rounds.current() == document
+
+
+def test_clearing_leaves_closed_rounds_alone():
+    ready_round()
+    rate("a", "S1", 5)
+    rounds.start_new("2027")  # copies the evaluators
+    closed = rounds.all_saved()[1]
+    rounds.clear(rounds.current())
+    assert rounds.all_saved()[1] == closed
+    assert rounds.current()["name"] == "2027"
+    assert not rounds.has_content(rounds.current())
+
+
+def test_failing_to_clear_loses_nothing(monkeypatch):
+    document = ready_round()
+
+    def full(_):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(rounds, "save", full)
+        with pytest.raises(OSError):
+            rounds.clear(document)
+    assert rounds.current() == document
+
+
+def test_clear_a_test_setup_and_open_the_file_from_hr(pc):
+    ready_round()
+    setup = share.setup_file(rounds.current(), "a")
+    pc("ann")  # tried things out on her own PC first
+    ready_round()
+    rate("a", "S1", 1)
+    with pytest.raises(share.ShareError, match="already holds its own"):
+        share.open_setup(setup[1])
+    assert "Clear this setup" in text_of(open_page("page_evaluation", "Share files"))
+
+    app = open_page("page_config")
+    next(b for b in app.button if b.label == "Clear this setup").click().run()
+    assert "tick the box" in text_of(app) and rounds.has_content(rounds.current())
+    next(c for c in app.checkbox if c.label.startswith("Clear the setup")).check()
+    next(b for b in app.button if b.label == "Clear this setup").click().run()
+    assert not app.exception and not app.error
+    assert "The setup is cleared" in app.success[0].value
+    assert "Clear this setup" not in [b.label for b in app.button]  # nothing left to clear
+
+    app = open_page("page_evaluation", "Share files")
+    app.file_uploader[0].upload(*setup, "application/json").run()
+    assert not app.exception and not app.error
+    document = rounds.current()
+    assert document["managed"] and list(document["evaluators"].values()) == ["Ann"]
+    assert not any(document["ratings"].values())
+    assert "Clear this setup" not in [b.label for b in open_page("page_config").button]
+
+
 # --- comments ---
 
 

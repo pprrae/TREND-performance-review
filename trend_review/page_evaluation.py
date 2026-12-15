@@ -619,6 +619,11 @@ def _share_view(document):
         _send_setup(document)
         st.divider()
         _import_scores(document)
+        st.divider()
+        st.caption(
+            "Did HR send you a setup file? It can't be opened while this PC has a setup of "
+            "its own. If that was only a test, open Config and use \"Clear this setup\" first."
+        )
         return
     _open_setup("Open a setup file from HR")
     st.caption(

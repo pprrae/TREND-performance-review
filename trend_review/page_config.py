@@ -10,6 +10,8 @@ from .scoring import weight_total_ok
 
 SLOTS = range(1, rounds.MAX_EVALUATORS + 1)
 NOTE = "config_note"
+NAMES_PROBLEM = "config_names_problem"
+CLEARED = "config_cleared"
 
 
 def render():
@@ -24,6 +26,12 @@ def render():
     note = st.session_state.pop(NOTE, None)
     if note:
         st.toast(note, icon="✅")  # the page is long; this shows wherever you are
+    backup = st.session_state.pop(CLEARED, None)
+    if backup:
+        st.success(
+            "The setup is cleared. To open a setup file from HR, go to Evaluation > "
+            f"Share files. A copy of what was cleared is kept in `{backup}`."
+        )
     if document["managed"]:
         st.info(
             f"Round {document['name']} was set up by HR, so these settings are view-only. "
@@ -74,6 +82,13 @@ def _save(document, note):
 
 def _round_section(document):
     st.subheader("Evaluation round")
+    _round_name(document)
+    _new_round(document)
+    if rounds.has_content(document):
+        _clear_setup(document)
+
+
+def _round_name(document):
     with st.form("config_round", border=False):
         left, right = st.columns([3, 1], vertical_alignment="bottom")
         name = left.text_input("Current round", value=document["name"], max_chars=60)
@@ -81,6 +96,8 @@ def _round_section(document):
             document["name"] = name.strip()
             _save(document, f"Round renamed to {document['name']}.")
 
+
+def _new_round(document):
     with st.expander("Start a new round"):
         if not any(any(r.values()) for r in document["ratings"].values()):
             st.write(
@@ -114,6 +131,45 @@ def _round_section(document):
                     st.session_state.pop("config_assign_base", None)
                     st.session_state[NOTE] = f"Round {name} started."
                     st.rerun()
+
+
+def _clear_setup(document):
+    with st.expander("Clear this setup"):
+        rated = {
+            code for given in document["ratings"].values()
+            for code, ratings in given.items() if ratings
+        }
+        st.write(
+            f"For when round {document['name']} was only a test, or was set up by accident "
+            "on an evaluator's PC. A setup file from HR can only be opened after this."
+        )
+        st.write(
+            f"It removes the evaluators ({len(document['evaluators'])}) and who they "
+            f"score, and all ratings (employees rated: {len(rated)}), comments and "
+            "adjustments of this round. The employee files, weights, bonus months, "
+            "payroll percentages and closed rounds stay."
+        )
+        st.warning(
+            "If you are HR and have already sent setup files for this round, the scores "
+            "that come back can't be imported any more."
+        )
+        with st.form("config_clear", border=False):
+            sure = st.checkbox(f"Clear the setup and ratings of round {document['name']}")
+            if not st.form_submit_button("Clear this setup"):
+                return
+            if not sure:
+                st.error("Please tick the box to confirm.")
+                return
+            try:
+                backup = rounds.clear(document)
+            except OSError as exc:
+                st.error(f"Nothing was cleared: {exc}")
+                return
+        st.session_state.pop("config_assign_base", None)
+        _redraw("assign")
+        _redraw("names")
+        st.session_state[CLEARED] = backup
+        st.rerun()
 
 
 # --- criteria weights ----------------------------------------------------
@@ -200,6 +256,10 @@ def _weights_view_only(document):
 def _evaluators_section(document, everyone):
     st.subheader("Evaluators")
     new_names = _names_form(document, everyone)
+    # Shown here, next to the button: below the long table it goes unnoticed.
+    problem = st.session_state.pop(NAMES_PROBLEM, None)
+    if problem:
+        st.error(problem)
 
     people, without = rounds.split_by_criteria(everyone)
     if not everyone:
@@ -217,8 +277,15 @@ def _evaluators_section(document, everyone):
         try:
             rounds.update_evaluators(document, new_names)
         except ValueError as exc:
-            st.error(str(exc))
-            return
+            problem = f"Nothing was saved.\n\n{exc}"
+            if "can't be removed" in problem:
+                problem += (
+                    "\n\nIf this whole round was only a test, use \"Clear this setup\" at the "
+                    "top of this page instead."
+                )
+            st.session_state[NAMES_PROBLEM] = problem
+            _redraw("names")  # names that were taken out come back
+            st.rerun()
         if edited is not None:
             renamed = {
                 name: document["evaluators"].get(eid) for eid, name in before.items()
